@@ -132,13 +132,15 @@ function openBook(id){pend=null;
  <h2>讀書筆記</h2><textarea id="n_t" placeholder="寫下心得或摘錄"></textarea><button style="margin-top:6px" onclick="addNote('${id}')">新增筆記</button>
  ${b.notes.slice().reverse().map((n,i)=>`<div class="note"><div class="sub">${n.d} <a href="#" onclick="delNote('${id}',${b.notes.length-1-i});return false" style="color:var(--bad)">刪除</a></div>${esc(n.t).replace(/\\n|\n/g,'<br>')}</div>`).join('')}`:''}</div>`;
  document.body.append(m)}
-async function saveBook(id){const t=$('#e_t').value.trim();if(!t)return toast('請輸入書名');
+function saveBook(id){const t=$('#e_t').value.trim();if(!t)return toast('請輸入書名');
  const b=id?find(id):{id:uid(),sessions:[],notes:[]};
  Object.assign(b,{title:t,author:$('#e_a').value.trim(),shelf:$('#e_s').value,status:$('#e_st').value,total:+$('#e_n').value||0,cur:+$('#e_c').value||0,fmt:$('#e_f').value,rating:Math.min(5,+$('#e_r').value||0),tags:$('#e_g').value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),cover:$('#e_v').value.trim()});
  if(b.status=='已讀'&&b.total)b.cur=b.total;
  if(pend&&pend.del){b.thumb='';b.coverId='';b.cover=''}
- else if(pend){b.thumb=pend.th;try{b.coverId=await driveUploadCover(b,pend.full);toast('封面已上傳 Drive')}catch(e){toast('封面已存本機，Drive 上傳失敗：'+e.message)}}
- if(!id)S.books.unshift(b);pend=null;save();document.querySelector('.mask').remove();render()}
+
+ const up=pend&&!pend.del?pend:null;if(up)b.thumb=up.th;
+ if(!id)S.books.unshift(b);pend=null;save();document.querySelector('.mask').remove();render();
+ if(up){toast('封面上傳中…');driveUploadCover(b,up.full).then(cid=>{b.coverId=cid;save();toast('封面已上傳 Drive')}).catch(e=>toast('封面已存本機，Drive 上傳失敗：'+e.message))}}
 function logS(id){const b=find(id),m=+$('#l_m').value,p=+$('#l_p').value||0;if(!m)return toast('請輸入分鐘數');b.sessions.push({d:$('#l_d').value||today(),m,p});b.cur=b.total?Math.min(b.total,b.cur+p):b.cur+p;if(b.status=='想讀')b.status='正在讀';save();document.querySelector('.mask').remove();render();openBook(id)}
 function addNote(id){const t=$('#n_t').value.trim();if(!t)return;find(id).notes.push({d:today(),t:t.replace(/\n/g,'\\n')});save();document.querySelector('.mask').remove();render();openBook(id)}
 function delNote(id,i){find(id).notes.splice(i,1);save();document.querySelector('.mask').remove();render();openBook(id)}
@@ -171,10 +173,12 @@ const CLIENT_ID='375971288943-097rhbub5h2d06f1g5lqs60in6pofj22.apps.googleuserco
 const SCOPES='https://www.googleapis.com/auth/drive.file';
 const DRIVE_FILE_ID_KEY='myLibraryDriveFileId',DRIVE_NAME='我的書庫.md';
 let gTok=null,gExp=0,dT;
+onerror=(m)=>{toast('發生錯誤：'+m)};
 function gGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function gSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 function driveToken(){return new Promise((ok,no)=>{
  if(gTok&&Date.now()<gExp)return ok(gTok);
+ setTimeout(()=>no(new Error('授權逾時，請重試')),90000);
  if(!window.google||!google.accounts)return no(new Error('Google 登入元件未載入，請確認網路與 https 網址'));
  google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,
   callback:r=>{if(r.error)return no(new Error('授權失敗：'+r.error));gTok=r.access_token;gExp=Date.now()+(r.expires_in-60)*1e3;gSet('libDriveOn','1');ok(gTok)},
