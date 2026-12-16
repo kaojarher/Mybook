@@ -45,6 +45,11 @@ nav button.on{color:var(--pri);font-weight:700}nav span{display:block;font-size:
 .empty{text-align:center;color:var(--sub);padding:40px 10px}
 .toast{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:20px;z-index:20}
 .note{border-left:3px solid var(--pri);padding:2px 10px;margin:8px 0}
+select.sort{width:auto;padding:6px 10px;font-size:13px;margin-bottom:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:20px 14px;margin-top:6px}
+.gc{cursor:pointer}.gc .cov{width:100%;height:auto;aspect-ratio:2/3;border-radius:3px 8px 8px 3px;box-shadow:0 4px 10px #0004,inset 3px 0 4px #0002}
+.gt{font-size:13px;margin-top:6px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rowc{display:flex;gap:14px;overflow-x:auto;padding:6px 2px 14px;border-bottom:5px solid var(--line);border-radius:0 0 4px 4px;scrollbar-width:none}.rowc .gc{flex:none;width:92px}
 details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;font-weight:600}details p{margin:6px 0 2px;color:var(--sub);font-size:14px}
 </style>
 </head>
@@ -53,8 +58,8 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;fo
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const ST=['正在讀','想讀','已讀','棄讀'],FM=['紙質書','電子書','有聲書'];
-let S={books:[],shelves:['未分類'],run:null},tab='books',flt='正在讀',q='',modal=null,mode='merge';
-try{const j=localStorage.getItem('lib1');if(j)S=JSON.parse(j)}catch(e){}
+let S={books:[],shelves:['未分類'],run:null},tab='books',flt='正在讀',q='',modal=null,mode='merge',sf='';
+try{const j=localStorage.getItem('lib1');if(j)S=JSON.parse(j)}catch(e){}S.trash=S.trash||[];
 const $=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const today=(o=0)=>{const d=new Date(Date.now()-o*864e5);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -68,40 +73,45 @@ const cov=b=>`<div class="cov" style="--c:${hue(b.title)};${(b.thumb||b.cover)?`
 
 function card(b){const r=S.run&&S.run.id==b.id;
 return`<div class="card"><div class="book" onclick="openBook('${b.id}')">${cov(b)}<div class="bi"><div class="bt">${esc(b.title)}</div><div class="sub">${esc(b.author||'佚名')}｜${esc(b.shelf)}</div>
-<div>${(b.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}<span class="tag">${esc(b.fmt)}</span></div>
+<div>${(b.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}${b.set?`<span class="tag">${esc(b.set)}</span>`:''}<span class="tag">${esc(b.fmt)}</span></div>
 <div class="bar"><i style="width:${pct(b)}%"></i></div><div class="sub">${b.cur}/${b.total||'?'} 頁${b.total?'（'+pct(b)+'%）':''}${b.rating?'　'+'★'.repeat(b.rating):''}</div></div></div>
-<div class="row" style="margin-top:8px"><span class="sub" style="flex:2">閱讀 ${fmt(mins(b))}・${new Set(b.sessions.map(s=>s.d)).size} 天</span>
-<button class="s ${r?'p':''}" onclick="timer('${b.id}')">${r?'⏹ 結束 <span id="tm"></span>':'⏱ 計時'}</button></div></div>`}
-
+<div class="row" style="margin-top:8px"><span class="sub" style="flex:2">閱讀 ${fmt(mins(b))}・${new Set(b.sessions.map(x=>x.d)).size} 天</span>
+${r?`<button class="s p" onclick="timer('${b.id}')">${S.run.t?'⏸':'▶'} <span id="tm"></span></button><button class="s" onclick="stopT()">⏹ 結束</button>`:`<button class="s" onclick="timer('${b.id}')">⏱ 計時</button>`}</div></div>`}
+const gcard=b=>`<div class="gc" onclick="openBook('${b.id}')">${cov(b)}<div class="gt">${esc(b.title)}</div><div class="sub">${S.run&&S.run.id==b.id?'⏱ 計時中':b.status=='已讀'?'已讀':b.total?pct(b)+'%':b.status}</div></div>`;
 function render(){
  const n=(k,i,t)=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render()"><span>${i}</span>${t}</button>`;
  let h='';
  if(tab=='books'){
-  const L=S.books.filter(b=>(flt=='全部'||b.status==flt)&&(b.title+b.author+b.tags.join()).toLowerCase().includes(q.toLowerCase()));
-  h=`<h1>書籍</h1><input id="sq" type="search" placeholder="搜尋書名、作者、標籤" value="${esc(q)}" oninput="q=this.value;render();const e=$('#sq');e.focus();e.setSelectionRange(99,99)">
-  <div class="chips">${['全部',...ST].map(s=>`<button class="chip ${flt==s?'on':''}" onclick="flt='${s}';render()">${s} ${s=='全部'?S.books.length:S.books.filter(b=>b.status==s).length}</button>`).join('')}</div>
-  ${L.map(card).join('')||'<div class="empty">這裡還沒有書。<br>點右下角「＋」新增第一本。</div>'}<button class="fab" aria-label="新增書籍" onclick="openBook()">＋</button>`;
+  const last=b=>b.sessions.reduce((a,x)=>x.d>a?x.d:a,'');
+  let L=S.books.filter(b=>(flt=='全部'||b.status==flt)&&(!sf||b.shelf==sf)&&(b.title+b.author+b.tags.join()+(b.set||'')).toLowerCase().includes(q.toLowerCase()));
+  const so={title:(a,c)=>a.title.localeCompare(c.title,'zh-Hant'),prog:(a,c)=>pct(c)-pct(a),rate:(a,c)=>c.rating-a.rating,recent:(a,c)=>last(c).localeCompare(last(a))}[S.sort];if(so)L=[...L].sort(so);
+  h=`<div class="top"><h1>書籍</h1><button class="s" onclick="S.view=S.view=='list'?'grid':'list';save();render()">${S.view=='list'?'▦ 封面':'☰ 列表'}</button></div>
+  <input id="sq" type="search" placeholder="搜尋書名、作者、標籤、套裝" value="${esc(q)}" oninput="q=this.value;render();const e=$('#sq');e.focus();e.setSelectionRange(99,99)">
+  <div class="chips">${sf?`<button class="chip on" onclick="sf='';render()">書架：${esc(sf)} ✕</button>`:''}${['全部',...ST].map(x=>`<button class="chip ${flt==x?'on':''}" onclick="flt='${x}';render()">${x} ${x=='全部'?S.books.length:S.books.filter(b=>b.status==x).length}</button>`).join('')}</div>
+  <select class="sort" onchange="S.sort=this.value;save();render()">${[['','最近加入'],['title','書名'],['prog','進度'],['rate','評分'],['recent','最近閱讀']].map(o=>`<option value="${o[0]}" ${(S.sort||'')==o[0]?'selected':''}>排序：${o[1]}</option>`).join('')}</select>
+  ${!L.length?'<div class="empty">這裡還沒有書。<br>點右下角「＋」新增第一本。</div>':S.view=='list'?L.map(card).join(''):`<div class="grid">${L.map(gcard).join('')}</div>`}<button class="fab" aria-label="新增書籍" onclick="openBook()">＋</button>`;
  }else if(tab=='shelves'){
-  h=`<div class="top"><h1>書架（${S.shelves.length}）</h1><button class="s p" onclick="addShelf()">新增書架</button></div>`+S.shelves.map(s=>{const L=S.books.filter(b=>b.shelf==s);
-  return`<div class="card"><div class="top"><b>${esc(s)}</b><span class="sub">${L.length} 本</span></div><div class="row" style="gap:8px;margin:10px 0;justify-content:flex-start;overflow-x:auto">${L.slice(0,6).map(b=>`<div style="flex:none" onclick="openBook('${b.id}')">${cov(b)}</div>`).join('')||'<span class="sub">空書架</span>'}</div>
-  <button class="s" onclick="renShelf('${esc(s)}')">重新命名</button> <button class="s d" onclick="delShelf('${esc(s)}')">刪除</button></div>`}).join('');
+  h=`<div class="top"><h1>書架（${S.shelves.length}）</h1><button class="s p" onclick="addShelf()">新增書架</button></div>`+S.shelves.map(x=>{const L=S.books.filter(b=>b.shelf==x);
+  return`<div style="margin:16px 0"><div class="top"><b style="font-size:17px;cursor:pointer" onclick="sf='${esc(x)}';tab='books';flt='全部';render()">${esc(x)} <span class="sub">${L.length} 本 ›</span></b><span><button class="s" onclick="renShelf('${esc(x)}')">改名</button> <button class="s d" onclick="delShelf('${esc(x)}')">刪除</button></span></div><div class="rowc">${L.map(gcard).join('')||'<span class="sub">空書架</span>'}</div></div>`}).join('');
  }else if(tab=='stats'){
-  const all=S.books.flatMap(b=>b.sessions),tm=all.reduce((a,s)=>a+s.m,0),pg=all.reduce((a,s)=>a+(s.p||0),0);
-  const days=[...Array(7)].map((_,i)=>{const d=today(6-i);return[d.slice(5),all.filter(s=>s.d==d).reduce((a,s)=>a+s.m,0)]}),mx=Math.max(1,...days.map(d=>d[1]));
-  h=`<h1>統計</h1><div class="stats"><div class="card stat"><b>${fmt(tm)}</b><span>總閱讀時間</span></div><div class="card stat"><b>${new Set(all.map(s=>s.d)).size} 天</b><span>閱讀天數</span></div>
-  <div class="card stat"><b>${S.books.filter(b=>b.status=='已讀').length} 本</b><span>已讀完</span></div><div class="card stat"><b>${pg} 頁</b><span>累計閱讀頁數</span></div></div>
+  const all=S.books.flatMap(b=>b.sessions),tm=all.reduce((a,x)=>a+x.m,0),pg=all.reduce((a,x)=>a+(x.p||0),0),ds=new Set(all.map(x=>x.d));
+  let st=0,o=ds.has(today())?0:1;while(ds.has(today(o))){st++;o++}
+  const yr=String(new Date().getFullYear()),dn=S.books.filter(b=>b.status=='已讀'&&(b.end||'').startsWith(yr)).length,g=S.goal||0;
+  const days=[...Array(7)].map((_,i)=>{const d=today(6-i);return[d.slice(5),all.filter(x=>x.d==d).reduce((a,x)=>a+x.m,0)]}),mx=Math.max(1,...days.map(d=>d[1]));
+  h=`<h1>統計</h1><div class="card"><div class="top"><b>${yr} 年度目標</b><button class="s" onclick="setGoal()">設定</button></div><div class="bar"><i style="width:${g?Math.min(100,dn/g*100):0}%"></i></div><div class="sub">${g?`已讀 ${dn} / ${g} 本`:`今年已讀 ${dn} 本，尚未設定目標`}</div></div>
+  <div class="stats"><div class="card stat"><b>${st} 天</b><span>連續閱讀</span></div><div class="card stat"><b>${fmt(tm)}</b><span>總閱讀時間</span></div><div class="card stat"><b>${ds.size} 天</b><span>閱讀天數</span></div><div class="card stat"><b>${pg} 頁</b><span>累計頁數</span></div></div>
   <div class="card"><b>近 7 天（分鐘）</b><div class="chart">${days.map(d=>`<div><i style="height:${d[1]/mx*80}px"></i>${d[1]}<br>${d[0]}</div>`).join('')}</div></div>
-  <div class="card"><b>各狀態書量</b>${ST.map(s=>`<div class="top sub"><span>${s}</span><span>${S.books.filter(b=>b.status==s).length}</span></div>`).join('')}</div>`;
+  <div class="card"><b>各狀態書量</b>${ST.map(x=>`<div class="top sub"><span>${x}</span><span>${S.books.filter(b=>b.status==x).length}</span></div>`).join('')}</div>`;
  }else if(tab=='notes'){
   const N=S.books.flatMap(b=>b.notes.map(n=>({...n,b}))).sort((a,c)=>c.d.localeCompare(a.d));
   h=`<h1>筆記（${N.length}）</h1>`+(N.map(n=>`<div class="card" onclick="openBook('${n.b.id}')"><div class="sub">${esc(n.b.title)}・${n.d}</div><div class="note">${esc(n.t).replace(/\\n|\n/g,'<br>')}</div></div>`).join('')||'<div class="empty">還沒有筆記。<br>開啟一本書，即可新增讀書心得。</div>');
  }else{
-  h=`<h1>我的</h1>${installCard()}${helpCard()}<div class="card"><b>備份與匯入（Markdown）</b><p class="sub">資料只存在這個瀏覽器中，建議定期匯出 .md 備份。</p>
+  h=`<h1>我的</h1>${installCard()}${helpCard()}${trashCard()}<div class="card"><b>備份與匯入（Markdown）</b><p class="sub">資料只存在這個瀏覽器中，建議定期匯出 .md 備份。</p>
   <div class="row"><button class="p" onclick="exportMd()">匯出 .md</button><button onclick="mode='merge';$('#f').click()">匯入（合併）</button></div>
   <div class="row" style="margin-top:8px"><button onclick="if(confirm('匯入將覆寫目前所有資料，確定嗎？')){mode='replace';$('#f').click()}">匯入（覆寫）</button><button class="d" onclick="if(confirm('確定清空全部資料？')){S={books:[],shelves:['未分類'],run:null};save();render()}">清空資料</button></div>
   <input id="f" type="file" accept=".md,.markdown,.txt" hidden onchange="importMd(this)"></div>
   <div class="card"><b>Google Drive 雲端存檔</b><p class="sub">${gGet('libDriveAt')?'上次上傳：'+new Date(gGet('libDriveAt')).toLocaleString('zh-TW'):'尚未上傳'}。檔案「${DRIVE_NAME}」存在你的 Drive，本工具只能存取自己建立的檔案。</p>
-  <div class="row"><button class="p" onclick="driveSave()">上傳到 Drive</button><button onclick="driveLoad()">從 Drive 還原</button></div>
+  <div class="row"><button class="p" onclick="driveSave()">同步到 Drive（自動合併）</button><button onclick="driveLoad()">從 Drive 還原</button></div>
   <button class="s" style="margin-top:8px" onclick="driveThumbs()">從 Drive 載入封面縮圖</button>
   <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" style="width:auto" ${gGet('libAuto')=='1'?'checked':''} onchange="try{localStorage.setItem('libAuto',this.checked?'1':'0')}catch(e){}">已登入時，變更後自動上傳</label></div>
   <div class="card sub">共 ${S.books.length} 本書、${S.shelves.length} 個書架。<br>匯出格式：「## 書架：名稱」下接「### 書名」，欄位為「- 欄位：內容」，另含「#### 閱讀記錄」與「#### 筆記」。</div>`;
@@ -113,8 +123,29 @@ function addShelf(){const n=(prompt('新書架名稱')||'').trim();if(n&&!S.shel
 function renShelf(o){const n=(prompt('新名稱',o)||'').trim();if(n&&n!=o&&!S.shelves.includes(n)){S.shelves=S.shelves.map(s=>s==o?n:s);S.books.forEach(b=>{if(b.shelf==o)b.shelf=n});save();render()}}
 function delShelf(o){if(S.shelves.length<2)return toast('至少保留一個書架');if(confirm('刪除書架「'+o+'」？其中的書會移到第一個書架。')){S.shelves=S.shelves.filter(s=>s!=o);S.books.forEach(b=>{if(b.shelf==o)b.shelf=S.shelves[0]});save();render()}}
 
-function timer(id){if(S.run&&S.run.id==id){const m=Math.max(1,Math.round((Date.now()-S.run.t)/6e4));const b=find(id);b.sessions.push({d:today(),m,p:0});S.run=null;if(b.status!='已讀')b.status='正在讀';save();toast('已記錄 '+m+' 分鐘');render()}else{S.run={id,t:Date.now()};save();render()}}
-setInterval(()=>{const e=$('#tm');if(e&&S.run){const s=Math.floor((Date.now()-S.run.t)/1e3);e.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}},1000);
+const el=r=>r.acc+(r.t?Date.now()-r.t:0);
+function autoStatus(b){if(b.status=='想讀'||b.status=='棄讀')b.status='正在讀';if(b.status=='正在讀'&&!b.start)b.start=today()}
+function timer(id){const r=S.run;if(!r||r.id!=id){if(r){if(!confirm('另一本書正在計時，要先結束它嗎？'))return;stopT(true)}S.run={id,t:Date.now(),acc:0}}else{r.acc=el(r);r.t=r.t?0:Date.now()}save();render()}
+function stopT(q){const r=S.run;if(!r)return;let m=Math.round(el(r)/6e4);const b=find(r.id);
+ if(!q&&m>240&&!confirm('計時已達 '+m+' 分鐘，是否忘了結束？\n按「確定」照此記錄，按「取消」可自行修改。')){const v=+prompt('請輸入實際閱讀分鐘數',30);if(!v)return;m=v}
+ if(m<1)m=1;b.sessions.push({d:today(),m,p:0});S.run=null;autoStatus(b);save();toast('已記錄 '+m+' 分鐘');render()}
+setInterval(()=>{const e=$('#tm');if(e&&S.run){const x=Math.floor(el(S.run)/1e3);e.textContent=String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0')}},1000);
+function setGoal(){const g=prompt('今年想讀幾本書？',S.goal||12);if(g!==null){S.goal=+g||0;save();render()}}
+const reopen=id=>{document.querySelector('.mask').remove();render();openBook(id)};
+function editS(id,i){const x=find(id).sessions[i],m=+prompt('閱讀分鐘數',x.m);if(!m)return;x.m=m;x.p=+prompt('頁數',x.p||0)||0;save();reopen(id)}
+function delS(id,i){if(confirm('刪除這筆記錄？')){find(id).sessions.splice(i,1);save();reopen(id)}}
+function editNote(id,i){const n=find(id).notes[i],t=prompt('修改筆記',n.t);if(t===null)return;n.t=t.replace(/\n/g,'\\n');save();reopen(id)}
+function restore(i){const b=S.trash.splice(i,1)[0];if(!S.shelves.includes(b.shelf))S.shelves.push(b.shelf);S.books.unshift(b);save();render()}
+function trashCard(){return`<div class="card"><b>垃圾桶（${S.trash.length}）</b>${S.trash.map((b,i)=>`<div class="top sub" style="padding:4px 0"><span>${esc(b.title)}</span><a href="#" onclick="restore(${i});return false">還原</a></div>`).join('')||'<p class="sub">刪除的書會暫存在這裡（最多 30 本）。</p>'}${S.trash.length?'<button class="s d" onclick="S.trash=[];save();render()">清空垃圾桶</button>':''}</div>`}
+async function isbnLookup(code){code=(code||$('#e_i').value).replace(/[^0-9Xx]/g,'');if(!code)return toast('請輸入 ISBN');$('#e_i').value=code;toast('查詢中…');
+ try{const j=await(await fetch('https://openlibrary.org/api/books?bibkeys=ISBN:'+code+'&format=json&jscmd=data')).json(),d=j['ISBN:'+code];if(!d)return toast('查無此書，請手動輸入');
+ if(!$('#e_t').value)$('#e_t').value=d.title+(d.subtitle?'：'+d.subtitle:'');if(!$('#e_a').value&&d.authors)$('#e_a').value=d.authors.map(a=>a.name).join('、');
+ if(!+$('#e_n').value&&d.number_of_pages)$('#e_n').value=d.number_of_pages;if(!$('#e_v').value&&d.cover)$('#e_v').value=d.cover.medium||d.cover.large||'';toast('已帶入書籍資料')}catch(e){toast('查詢失敗，請確認網路')}}
+async function scan(){if(!('BarcodeDetector' in window))return toast('此瀏覽器不支援掃描，請手動輸入 ISBN');
+ const v=document.createElement('video'),x=document.createElement('button');v.setAttribute('playsinline','');v.style.cssText='position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:30;background:#000';x.textContent='取消';x.style.cssText='position:fixed;top:16px;right:16px;z-index:31';document.body.append(v,x);
+ let m,done=false;const end=()=>{done=true;m&&m.getTracks().forEach(t=>t.stop());v.remove();x.remove()};x.onclick=end;
+ try{m=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});v.srcObject=m;await v.play();const dt=new BarcodeDetector({formats:['ean_13','ean_8']});
+ while(!done){const r=await dt.detect(v).catch(()=>[]);if(r[0]){end();return isbnLookup(r[0].rawValue)}await new Promise(o=>setTimeout(o,300))}}catch(e){end();toast('無法開啟相機')}}
 
 function openBook(id){id=id||'';pend=null;
  const b=id?find(id):{id:'',title:'',author:'',shelf:S.shelves[0],status:'想讀',total:0,cur:0,rating:0,tags:[],fmt:FM[0],cover:'',sessions:[],notes:[]};
@@ -125,43 +156,47 @@ function openBook(id){id=id||'';pend=null;
  <div class="g2"><div><label>書架</label><select id="e_s">${o(S.shelves)}</select></div><div><label>狀態</label><select id="e_st">${o(ST)}</select></div>
  <div><label>總頁數</label><input id="e_n" type="number" min="0" value="${b.total}"></div><div><label>目前頁數</label><input id="e_c" type="number" min="0" value="${b.cur}"></div>
  <div><label>版本</label><select id="e_f">${o(FM)}</select></div><div><label>評分（0–5）</label><input id="e_r" type="number" min="0" max="5" value="${b.rating}"></div></div>
- <label>標籤（以逗號分隔）</label><input id="e_g" value="${esc(b.tags.join(', '))}"><label>封面</label><div class="row" style="align-items:flex-start;gap:12px"><div id="cv_pv" class="cov" style="flex:none;--c:${hue(b.title||'書')};${(b.thumb||b.cover)?`background-image:url('${esc(b.thumb||b.cover)}')`:''}">${(b.thumb||b.cover)?'':'無封面'}</div><div style="flex:3"><input id="cv_f" type="file" accept="image/*" hidden onchange="pickCover(this)"><button type="button" onclick="$('#cv_f').click()">選擇圖片上傳</button> <button type="button" class="d s" onclick="rmCover()">移除封面</button><p class="sub" style="margin:6px 0">按「儲存」後，原圖會上傳到你的 Google Drive「我的書庫封面」資料夾。</p><input id="e_v" placeholder="或貼上封面圖片網址" value="${esc(b.cover)}"></div></div>
- <div class="row" style="margin-top:14px"><button class="p" onclick="saveBook('${id}')">儲存</button>${id?`<button class="d" onclick="if(confirm('刪除這本書與其所有記錄？')){S.books=S.books.filter(x=>x.id!='${id}');save();this.closest('.mask').remove();render()}">刪除</button>`:''}</div>
+ <label>標籤（以逗號分隔）</label><input id="e_g" value="${esc(b.tags.join(', '))}">
+ <label>ISBN（可查詢或掃描條碼自動帶入）</label><div class="row"><input id="e_i" inputmode="numeric" value="${esc(b.isbn)}" style="flex:3"><button type="button" onclick="isbnLookup()">查詢</button><button type="button" onclick="scan()">掃描</button></div>
+ <label>套裝／系列</label><input id="e_set" value="${esc(b.set)}"><div class="g2"><div><label>開始日期</label><input id="e_sd" type="date" value="${b.start||''}"></div><div><label>完成日期</label><input id="e_ed" type="date" value="${b.end||''}"></div></div><label>封面</label><div class="row" style="align-items:flex-start;gap:12px"><div id="cv_pv" class="cov" style="flex:none;--c:${hue(b.title||'書')};${(b.thumb||b.cover)?`background-image:url('${esc(b.thumb||b.cover)}')`:''}">${(b.thumb||b.cover)?'':'無封面'}</div><div style="flex:3"><input id="cv_f" type="file" accept="image/*" hidden onchange="pickCover(this)"><button type="button" onclick="$('#cv_f').click()">選擇圖片上傳</button> <button type="button" class="d s" onclick="rmCover()">移除封面</button><p class="sub" style="margin:6px 0">按「儲存」後，原圖會上傳到你的 Google Drive「我的書庫封面」資料夾。</p><input id="e_v" placeholder="或貼上封面圖片網址" value="${esc(b.cover)}"></div></div>
+ <div class="row" style="margin-top:14px"><button class="p" onclick="saveBook('${id}')">儲存</button>${id?`<button class="d" onclick="if(confirm('移到垃圾桶？可在「我的」還原。')){S.trash.unshift(find('${id}'));S.trash=S.trash.slice(0,30);S.books=S.books.filter(x=>x.id!='${id}');save();this.closest('.mask').remove();render()}">刪除</button>`:''}</div>
  ${id?`<h2>補記閱讀</h2><div class="g2"><input id="l_d" type="date" value="${today()}"><input id="l_m" type="number" min="1" placeholder="分鐘"><input id="l_p" type="number" min="0" placeholder="讀了幾頁"><button onclick="logS('${id}')">新增記錄</button></div>
- ${b.sessions.slice(-5).reverse().map(s=>`<div class="sub">${s.d}・${s.m} 分鐘${s.p?'・'+s.p+' 頁':''}</div>`).join('')}
+ ${b.sessions.map((x,i)=>({x,i})).reverse().slice(0,30).map(({x,i})=>`<div class="top sub"><span>${x.d}・${x.m} 分鐘${x.p?'・'+x.p+' 頁':''}</span><span><a href="#" onclick="editS('${id}',${i});return false">修改</a>　<a href="#" style="color:var(--bad)" onclick="delS('${id}',${i});return false">刪除</a></span></div>`).join('')}
  <h2>讀書筆記</h2><textarea id="n_t" placeholder="寫下心得或摘錄"></textarea><button style="margin-top:6px" onclick="addNote('${id}')">新增筆記</button>
- ${b.notes.slice().reverse().map((n,i)=>`<div class="note"><div class="sub">${n.d} <a href="#" onclick="delNote('${id}',${b.notes.length-1-i});return false" style="color:var(--bad)">刪除</a></div>${esc(n.t).replace(/\\n|\n/g,'<br>')}</div>`).join('')}`:''}</div>`;
+ ${b.notes.slice().reverse().map((n,i)=>`<div class="note"><div class="sub">${n.d} <a href="#" onclick="editNote('${id}',${b.notes.length-1-i});return false">修改</a>　<a href="#" onclick="delNote('${id}',${b.notes.length-1-i});return false" style="color:var(--bad)">刪除</a></div>${esc(n.t).replace(/\\n|\n/g,'<br>')}</div>`).join('')}`:''}</div>`;
  document.body.append(m)}
 function saveBook(id){const t=$('#e_t').value.trim();if(!t)return toast('請輸入書名');
  const b=id?find(id):{id:uid(),sessions:[],notes:[]};
- Object.assign(b,{title:t,author:$('#e_a').value.trim(),shelf:$('#e_s').value,status:$('#e_st').value,total:+$('#e_n').value||0,cur:+$('#e_c').value||0,fmt:$('#e_f').value,rating:Math.min(5,+$('#e_r').value||0),tags:$('#e_g').value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),cover:$('#e_v').value.trim()});
+ Object.assign(b,{title:t,author:$('#e_a').value.trim(),shelf:$('#e_s').value,status:$('#e_st').value,total:+$('#e_n').value||0,cur:+$('#e_c').value||0,fmt:$('#e_f').value,rating:Math.min(5,+$('#e_r').value||0),tags:$('#e_g').value.split(/[,，]/).map(x=>x.trim()).filter(Boolean),cover:$('#e_v').value.trim(),isbn:$('#e_i').value.trim(),set:$('#e_set').value.trim(),start:$('#e_sd').value,end:$('#e_ed').value});if(b.status=='正在讀'&&!b.start)b.start=today();if(b.status=='已讀'&&!b.end)b.end=today();
  if(b.status=='已讀'&&b.total)b.cur=b.total;
  if(pend&&pend.del){b.thumb='';b.coverId='';b.cover=''}
 
  const up=pend&&!pend.del?pend:null;if(up)b.thumb=up.th;
  if(!id)S.books.unshift(b);flt=b.status;tab='books';pend=null;save();document.querySelector('.mask').remove();render();
  if(up){toast('封面上傳中…');driveUploadCover(b,up.full).then(cid=>{b.coverId=cid;save();toast('封面已上傳 Drive')}).catch(e=>toast('封面已存本機，Drive 上傳失敗：'+e.message))}}
-function logS(id){const b=find(id),m=+$('#l_m').value,p=+$('#l_p').value||0;if(!m)return toast('請輸入分鐘數');b.sessions.push({d:$('#l_d').value||today(),m,p});b.cur=b.total?Math.min(b.total,b.cur+p):b.cur+p;if(b.status=='想讀')b.status='正在讀';save();document.querySelector('.mask').remove();render();openBook(id)}
+function logS(id){const b=find(id),m=+$('#l_m').value,p=+$('#l_p').value||0;if(!m)return toast('請輸入分鐘數');b.sessions.push({d:$('#l_d').value||today(),m,p});b.cur=b.total?Math.min(b.total,b.cur+p):b.cur+p;autoStatus(b);save();document.querySelector('.mask').remove();render();openBook(id)}
 function addNote(id){const t=$('#n_t').value.trim();if(!t)return;find(id).notes.push({d:today(),t:t.replace(/\n/g,'\\n')});save();document.querySelector('.mask').remove();render();openBook(id)}
 function delNote(id,i){find(id).notes.splice(i,1);save();document.querySelector('.mask').remove();render();openBook(id)}
 
 function buildMd(){let o=`# 我的書庫\n\n> 匯出時間：${new Date().toLocaleString('zh-TW')}\n\n`;
  S.shelves.forEach(s=>{o+=`## 書架：${s}\n\n`;S.books.filter(b=>b.shelf==s).forEach(b=>{
-  o+=`### ${b.title}\n- 作者：${b.author}\n- 狀態：${b.status}\n- 版本：${b.fmt}\n- 總頁數：${b.total}\n- 目前頁數：${b.cur}\n- 評分：${b.rating}\n- 標籤：${b.tags.join(', ')}\n- 封面：${b.cover}\n- 封面ID：${b.coverId||''}\n\n#### 閱讀記錄\n${b.sessions.map(x=>`- ${x.d} | ${x.m} | ${x.p||0}`).join('\n')}\n\n#### 筆記\n${b.notes.map(x=>`- ${x.d} | ${x.t.replace(/\n/g,'\\n')}`).join('\n')}\n\n`})});
+  o+=`### ${b.title}\n- 作者：${b.author}\n- 狀態：${b.status}\n- 版本：${b.fmt}\n- 總頁數：${b.total}\n- 目前頁數：${b.cur}\n- 評分：${b.rating}\n- 標籤：${b.tags.join(', ')}\n- 封面：${b.cover}\n- 封面ID：${b.coverId||''}\n- ISBN：${b.isbn||''}\n- 套裝：${b.set||''}\n- 開始日期：${b.start||''}\n- 完成日期：${b.end||''}\n\n#### 閱讀記錄\n${b.sessions.map(x=>`- ${x.d} | ${x.m} | ${x.p||0}`).join('\n')}\n\n#### 筆記\n${b.notes.map(x=>`- ${x.d} | ${x.t.replace(/\n/g,'\\n')}`).join('\n')}\n\n`})});
  return o}
 function exportMd(){const o=buildMd();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([o],{type:'text/markdown'}));a.download='我的書庫_'+today()+'.md';a.click();toast('已匯出')}
 function importMd(el){const f=el.files[0];if(!f)return;const r=new FileReader();r.onload=()=>applyMd(r.result);r.readAsText(f);el.value=''}
-function applyMd(txt){try{
+function parseMd(txt){
  const shelves=[],books=[];let sh='未分類',b=null,sec='meta';
  txt.split(/\r?\n/).forEach(l=>{let m;
   if(m=l.match(/^## 書架[:：]\s*(.+)/)){sh=m[1].trim();if(!shelves.includes(sh))shelves.push(sh);b=null}
-  else if(m=l.match(/^### (.+)/)){b={id:uid(),title:m[1].trim(),author:'',shelf:sh,status:'想讀',total:0,cur:0,rating:0,tags:[],fmt:FM[0],cover:'',coverId:'',thumb:'',sessions:[],notes:[]};books.push(b);sec='meta'}
+  else if(m=l.match(/^### (.+)/)){b={id:uid(),title:m[1].trim(),author:'',shelf:sh,status:'想讀',total:0,cur:0,rating:0,tags:[],fmt:FM[0],cover:'',coverId:'',thumb:'',isbn:'',set:'',start:'',end:'',sessions:[],notes:[]};books.push(b);sec='meta'}
   else if(b&&/^#### 閱讀記錄/.test(l))sec='s';else if(b&&/^#### 筆記/.test(l))sec='n';
   else if(b&&(m=l.match(/^- (.*)/))){const v=m[1];
    if(sec=='s'){const p=v.split('|').map(x=>x.trim());if(p[1])b.sessions.push({d:p[0],m:+p[1]||0,p:+p[2]||0})}
    else if(sec=='n'){const i=v.indexOf('|');if(i>0)b.notes.push({d:v.slice(0,i).trim(),t:v.slice(i+1).trim()})}
    else{const i=v.search(/[:：]/),k=v.slice(0,i).trim(),x=v.slice(i+1).trim();
-    ({作者:()=>b.author=x,狀態:()=>b.status=ST.includes(x)?x:'想讀',版本:()=>b.fmt=x||FM[0],總頁數:()=>b.total=+x||0,目前頁數:()=>b.cur=+x||0,評分:()=>b.rating=+x||0,標籤:()=>b.tags=x.split(/[,，]/).map(t=>t.trim()).filter(Boolean),封面:()=>b.cover=x,封面ID:()=>b.coverId=x})[k]?.()}}});
+    ({作者:()=>b.author=x,狀態:()=>b.status=ST.includes(x)?x:'想讀',版本:()=>b.fmt=x||FM[0],總頁數:()=>b.total=+x||0,目前頁數:()=>b.cur=+x||0,評分:()=>b.rating=+x||0,標籤:()=>b.tags=x.split(/[,，]/).map(t=>t.trim()).filter(Boolean),封面:()=>b.cover=x,封面ID:()=>b.coverId=x,ISBN:()=>b.isbn=x,套裝:()=>b.set=x,開始日期:()=>b.start=x,完成日期:()=>b.end=x})[k]?.()}}});
+ return{shelves,books}}
+function applyMd(txt){try{const{shelves,books}=parseMd(txt);
  if(!books.length)return toast('找不到可匯入的書籍，請確認格式');
  if(mode=='replace')S={books:[],shelves:[],run:null};
  shelves.forEach(s=>{if(!S.shelves.includes(s))S.shelves.push(s)});if(!S.shelves.length)S.shelves=['未分類'];
@@ -193,6 +228,7 @@ async function driveFindId(){let id=gGet(DRIVE_FILE_ID_KEY);
 async function driveSave(quiet){try{
  if(!quiet)toast('上傳中…');
  const id=await driveFindId(),b='lib'+uid(),meta=id?{}:{name:DRIVE_NAME,mimeType:'text/markdown'};
+ if(id){try{mergeRemote(parseMd(await(await dFetch(API+'/'+id+'?alt=media')).text()));localStorage.setItem('lib1',JSON.stringify(S))}catch(e){}}
  const body='--'+b+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+b+'\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n'+buildMd()+'\r\n--'+b+'--';
  const j=await(await dFetch('https://www.googleapis.com/upload/drive/v3/files'+(id?'/'+id:'')+'?uploadType=multipart&fields=id,modifiedTime',{method:id?'PATCH':'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body})).json();
  gSet(DRIVE_FILE_ID_KEY,j.id);gSet('libDriveAt',j.modifiedTime);
@@ -203,6 +239,10 @@ async function driveLoad(){try{
  if(!confirm('用雲端存檔覆寫目前所有資料？'))return;
  const t=await(await dFetch('https://www.googleapis.com/drive/v3/files/'+id+'?alt=media')).text();
  mode='replace';applyMd(t);driveThumbs()}catch(e){toast(e.message)}}
+function mergeRemote(R){R.shelves.forEach(x=>{if(!S.shelves.includes(x))S.shelves.push(x)});const k=b=>b.title+'|'+b.author;
+ R.books.forEach(r=>{const l=S.books.find(b=>k(b)==k(r));if(!l){if(!S.shelves.includes(r.shelf))S.shelves.push(r.shelf);S.books.push(r);return}
+  const u=(a,c,f)=>{const n=new Set(a.map(f));c.forEach(x=>{if(!n.has(f(x)))a.push(x)})};u(l.sessions,r.sessions,x=>x.d+'|'+x.m+'|'+x.p);u(l.notes,r.notes,x=>x.d+'|'+x.t);
+  ['coverId','isbn','set','start','end','cover'].forEach(f=>{if(!l[f]&&r[f])l[f]=r[f]});l.cur=Math.max(l.cur,r.cur);l.total=l.total||r.total;l.rating=l.rating||r.rating})}
 function autoDrive(){if(gGet('libAuto')!='1'||!gTok||Date.now()>=gExp)return;clearTimeout(dT);dT=setTimeout(()=>driveSave(true),4000)}
 
 // ==================== 封面 ====================
@@ -243,7 +283,7 @@ function helpCard(){return`<div class="card"><b>使用說明</b>
 <details><summary>書架、筆記與統計</summary><p>「書架」可新增、重新命名與刪除分類。「筆記」集中顯示所有讀書心得。「統計」顯示總閱讀時間、天數、已讀本數與近 7 天圖表。</p></details>
 <details><summary>封面</summary><p>在書籍詳情按「選擇圖片上傳」，手機可直接拍照。按「儲存」後，原圖會上傳到 Google Drive 的「我的書庫封面」資料夾，裝置上只保留小縮圖。換新裝置還原後，按「從 Drive 載入封面縮圖」即可取回。</p></details>
 <details><summary>備份與 Google Drive</summary><p>「匯出 .md」會下載備份檔，「匯入」可選合併（略過同書名同作者）或覆寫。「上傳到 Drive」會把整個書庫存成「我的書庫.md」，之後每次都更新同一個檔案。授權約 1 小時失效，失效後再按一次上傳即可。</p></details>
-<details><summary>常見問題</summary><p>資料只存在這個瀏覽器，清除網站資料會消失，請定期備份。Drive 登入需要 https 網址，直接開本機檔案無法使用。刪除書籍不會刪除 Drive 上的封面檔，需要時可自行到 Drive 資料夾刪除。</p></details></div>`}
+<details><summary>新功能</summary><p>封面牆與列表可切換；書籍可排序、設定套裝、開始與完成日期；計時可暫停；記錄與筆記可修改；刪除的書進垃圾桶；統計有年度目標與連續天數；輸入或掃描 ISBN 可自動帶入書籍資料；同步到 Drive 會與雲端合併，不會整份覆蓋。</p></details><details><summary>常見問題</summary><p>資料只存在這個瀏覽器，清除網站資料會消失，請定期備份。Drive 登入需要 https 網址，直接開本機檔案無法使用。刪除書籍不會刪除 Drive 上的封面檔，需要時可自行到 Drive 資料夾刪除。</p></details></div>`}
 render();
 </script>
 </body>
