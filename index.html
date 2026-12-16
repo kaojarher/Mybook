@@ -116,7 +116,7 @@ function delShelf(o){if(S.shelves.length<2)return toast('至少保留一個書�
 function timer(id){if(S.run&&S.run.id==id){const m=Math.max(1,Math.round((Date.now()-S.run.t)/6e4));const b=find(id);b.sessions.push({d:today(),m,p:0});S.run=null;if(b.status!='已讀')b.status='正在讀';save();toast('已記錄 '+m+' 分鐘');render()}else{S.run={id,t:Date.now()};save();render()}}
 setInterval(()=>{const e=$('#tm');if(e&&S.run){const s=Math.floor((Date.now()-S.run.t)/1e3);e.textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}},1000);
 
-function openBook(id){pend=null;
+function openBook(id){id=id||'';pend=null;
  const b=id?find(id):{id:'',title:'',author:'',shelf:S.shelves[0],status:'想讀',total:0,cur:0,rating:0,tags:[],fmt:FM[0],cover:'',sessions:[],notes:[]};
  const o=a=>a.map(x=>`<option ${x==b.shelf||x==b.status||x==b.fmt?'selected':''}>${esc(x)}</option>`).join('');
  const m=document.createElement('div');m.className='mask';m.onclick=e=>{if(e.target==m)m.remove()};
@@ -139,7 +139,7 @@ function saveBook(id){const t=$('#e_t').value.trim();if(!t)return toast('請輸�
  if(pend&&pend.del){b.thumb='';b.coverId='';b.cover=''}
 
  const up=pend&&!pend.del?pend:null;if(up)b.thumb=up.th;
- if(!id)S.books.unshift(b);pend=null;save();document.querySelector('.mask').remove();render();
+ if(!id)S.books.unshift(b);flt=b.status;tab='books';pend=null;save();document.querySelector('.mask').remove();render();
  if(up){toast('封面上傳中…');driveUploadCover(b,up.full).then(cid=>{b.coverId=cid;save();toast('封面已上傳 Drive')}).catch(e=>toast('封面已存本機，Drive 上傳失敗：'+e.message))}}
 function logS(id){const b=find(id),m=+$('#l_m').value,p=+$('#l_p').value||0;if(!m)return toast('請輸入分鐘數');b.sessions.push({d:$('#l_d').value||today(),m,p});b.cur=b.total?Math.min(b.total,b.cur+p):b.cur+p;if(b.status=='想讀')b.status='正在讀';save();document.querySelector('.mask').remove();render();openBook(id)}
 function addNote(id){const t=$('#n_t').value.trim();if(!t)return;find(id).notes.push({d:today(),t:t.replace(/\n/g,'\\n')});save();document.querySelector('.mask').remove();render();openBook(id)}
