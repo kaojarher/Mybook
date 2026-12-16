@@ -62,7 +62,7 @@ details{border-top:1px solid var(--line);padding:8px 0}summary{cursor:pointer;fo
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
 const ST=['正在讀','想讀','已讀','棄讀'],FM=['紙質書','電子書','有聲書'];
-let S={books:[],shelves:['未分類'],run:null},tab='books',flt='正在讀',q='',modal=null,mode='merge',sf='',sb='',nk='',q2='';
+let S={books:[],shelves:['未分類'],run:null},tab='books',flt='正在讀',q='',modal=null,mode='merge',sf='',sb='',nk='',q2='',tb='';
 S.trash=[];
 const $=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -78,7 +78,7 @@ async function boot(){try{navigator.storage&&navigator.storage.persist&&navigato
  if(!d){try{const j=localStorage.getItem('lib1');if(j)d=JSON.parse(j)}catch(e){}}
  if(d){S=d;S.trash=S.trash||[]}S.created=S.created||Date.now();if(ok||d)persist();render()}
 const bnr=()=>{const t=S.lastBackup||S.created||Date.now(),dd=Math.floor((Date.now()-t)/864e5);return S.books.length&&dd>=14?`<div class="card" style="border-color:var(--warn)"><b>已 ${dd} 天沒有備份</b><div class="sub">建議現在同步到 Google Drive，或匯出 .md。</div><div class="row" style="margin-top:6px"><button class="s p" onclick="driveSave()">同步到 Drive</button><button class="s" onclick="exportMd()">匯出 .md</button></div></div>`:''}
-const toast=t=>{const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),2200)};
+const toast=t=>{const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),Math.max(2200,String(t).length*150))};
 const mins=b=>b.sessions.reduce((a,s)=>a+s.m,0),fmt=m=>Math.floor(m/60)+' 時 '+m%60+' 分';
 const hue=t=>{let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))%360;return`hsl(${h} 35% 38%)`};
 const pct=b=>b.total>0?Math.min(100,Math.round(b.cur/b.total*100)):0;
@@ -93,6 +93,7 @@ return`<div class="card"><div class="book" onclick="openBook('${b.id}')">${cov(b
 ${r?`<button class="s p" onclick="timer('${b.id}')">${S.run.t?'⏸':'▶'} <span id="tm"></span></button><button class="s" onclick="stopT()">⏹ 結束</button>`:`<button class="s" onclick="timer('${b.id}')">⏱ 計時</button>`}</div></div>`}
 const gcard=b=>`<div class="gc" onclick="openBook('${b.id}')">${cov(b)}<div class="gt">${esc(b.title)}</div><div class="sub">${S.run&&S.run.id==b.id?'⏱ 計時中':b.status=='已讀'?'已讀':b.total?pct(b)+'%':b.status}</div></div>`;
 function render(){
+ S.trash=S.trash||[];
  const n=(k,i,t)=>`<button class="${tab==k?'on':''}" onclick="tab='${k}';render()"><span>${i}</span>${t}</button>`;
  let h='';
  if(tab=='books'){
@@ -121,7 +122,8 @@ function render(){
   h=`<h1>筆記（${N.length}）</h1><input id="nq" type="search" placeholder="搜尋筆記或書名" value="${esc(q2)}" oninput="q2=this.value;render();const e=$('#nq');e.focus();e.setSelectionRange(99,99)"><div class="chips">${['','心得','摘錄'].map(k=>`<button class="chip ${nk==k?'on':''}" onclick="nk='${k}';render()">${k||'全部'}</button>`).join('')}</div>`+(N.map(n=>`<div class="card" onclick="openBook('${n.b.id}')"><div class="sub">${esc(n.b.title)}・${n.k||'心得'}${n.p?'・p.'+esc(n.p):''}・${n.d}</div><div class="note">${esc(n.t).replace(/\\n|\n/g,'<br>')}</div></div>`).join('')||'<div class="empty">沒有符合的筆記。<br>開啟一本書，即可新增心得或摘錄。</div>');
  }else if(tab=='shots'){
   const A=S.books.flatMap(b=>(b.shots||[]).map(x=>({...x,b}))).filter(x=>!sb||x.b.id==sb).sort((a,c)=>c.d.localeCompare(a.d)),pn=S.books.reduce((a,b)=>a+(b.shots||[]).filter(x=>!x.fid).length,0);
-  h=`<h1>截圖（${A.length}）</h1><select class="sort" onchange="sb=this.value;render()"><option value="">全部書籍</option>${S.books.filter(b=>(b.shots||[]).length).map(b=>`<option value="${b.id}" ${sb==b.id?'selected':''}>${esc(b.title)}</option>`).join('')}</select>
+  const tgt=tb||(S.run&&S.run.id)||(S.books[0]&&S.books[0].id)||'';
+  h=`<h1>截圖（${A.length}）</h1>${S.books.length?`<div class="card"><div class="sub">拍攝到哪一本書</div><select class="sort" style="width:100%" onchange="tb=this.value">${S.books.map(b=>`<option value="${b.id}" ${tgt==b.id?'selected':''}>${esc(b.title)}</option>`).join('')}</select><div class="row"><button class="p" onclick="openCam(tb||'${tgt}')">📷 拍照</button><button onclick="pickTab(tb||'${tgt}')">🖼 從相簿</button></div></div>`:''}<select class="sort" onchange="sb=this.value;render()"><option value="">全部書籍</option>${S.books.filter(b=>(b.shots||[]).length).map(b=>`<option value="${b.id}" ${sb==b.id?'selected':''}>${esc(b.title)}</option>`).join('')}</select>
   ${pn?`<div class="card"><span class="sub">${pn} 張尚未上傳到 Drive，目前只在本機。</span><br><button class="s p" style="margin-top:6px" onclick="uploadShots()">上傳到 Drive</button></div>`:''}
   <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(104px,1fr))">${A.map(x=>`<div class="gc" onclick="viewShot('${x.b.id}','${x.id}')"><div class="cov" style="aspect-ratio:9/16;background-image:url('${x.th}')"></div><div class="gt">${esc(x.b.title)}</div><div class="sub">${x.p?'p.'+esc(x.p)+'・':''}${x.d}${x.fid?' ☁':''}</div></div>`).join('')}</div>${A.length?'':'<div class="empty">還沒有截圖。<br>開啟一本書，在「截圖」區新增。</div>'}`;
  }else{
@@ -181,7 +183,7 @@ function openBook(id){id=id||'';pend=null;
  <div class="row" style="margin-top:14px"><button class="p" onclick="saveBook('${id}')">儲存</button>${id?`<button class="d" onclick="if(confirm('移到垃圾桶？可在「我的」還原。')){S.trash.unshift(find('${id}'));S.trash=S.trash.slice(0,30);S.books=S.books.filter(x=>x.id!='${id}');save();this.closest('.mask').remove();render()}">刪除</button>`:''}</div>
  ${id?`<button style="margin-top:12px" onclick="shareCard('${id}')">🖼 產生分享卡片</button><h2>補記閱讀</h2><div class="g2"><input id="l_d" type="date" value="${today()}"><input id="l_m" type="number" min="1" placeholder="分鐘"><input id="l_p" type="number" min="0" placeholder="讀了幾頁"><button onclick="logS('${id}')">新增記錄</button></div>
  ${b.sessions.map((x,i)=>({x,i})).reverse().slice(0,30).map(({x,i})=>`<div class="top sub"><span>${x.d}・${x.m} 分鐘${x.p?'・'+x.p+' 頁':''}</span><span><a href="#" onclick="editS('${id}',${i});return false">修改</a>　<a href="#" style="color:var(--bad)" onclick="delS('${id}',${i});return false">刪除</a></span></div>`).join('')}
- <h2>截圖（${(b.shots||[]).length}）</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:10px">${(b.shots||[]).map(x=>`<div class="gc" onclick="viewShot('${id}','${x.id}')"><div class="cov" style="aspect-ratio:9/16;background-image:url('${x.th}')"></div><div class="sub">${x.p?'p.'+esc(x.p):x.d}</div></div>`).join('')}</div><input id="sh_f" type="file" accept="image/*" multiple hidden onchange="addShots('${id}',this)"><button style="margin-top:8px" onclick="$('#sh_f').click()">＋ 新增截圖</button>
+ <h2>截圖（${(b.shots||[]).length}）</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:10px">${(b.shots||[]).map(x=>`<div class="gc" onclick="viewShot('${id}','${x.id}')"><div class="cov" style="aspect-ratio:9/16;background-image:url('${x.th}')"></div><div class="sub">${x.p?'p.'+esc(x.p):x.d}</div></div>`).join('')}</div><input id="sh_f" type="file" accept="image/*" multiple hidden onchange="addShots('${id}',this)"><div class="row" style="margin-top:8px"><button class="p" onclick="openCam('${id}')">📷 拍照</button><button onclick="$('#sh_f').click()">🖼 從相簿</button></div>
  <h2>讀書筆記</h2><div class="row" style="margin-bottom:6px"><select id="n_k"><option>心得</option><option>摘錄</option></select><input id="n_p" placeholder="頁碼（可留白）"></div><textarea id="n_t" placeholder="寫下心得或摘錄"></textarea><button style="margin-top:6px" onclick="addNote('${id}')">新增筆記</button>
  ${b.notes.slice().reverse().map((n,i)=>`<div class="note"><div class="sub">${n.k||'心得'}${n.p?'・p.'+esc(n.p):''}・${n.d} <a href="#" onclick="editNote('${id}',${b.notes.length-1-i});return false">修改</a>　<a href="#" onclick="delNote('${id}',${b.notes.length-1-i});return false" style="color:var(--bad)">刪除</a></div>${esc(n.t).replace(/\\n|\n/g,'<br>')}</div>`).join('')}`:''}</div>`;
  document.body.append(m)}
@@ -219,7 +221,7 @@ function parseMd(txt){
  return{shelves,books}}
 function applyMd(txt){try{const{shelves,books}=parseMd(txt);
  if(!books.length)return toast('找不到可匯入的書籍，請確認格式');
- if(mode=='replace')S={books:[],shelves:[],run:null};
+ if(mode=='replace')S={books:[],shelves:[],run:null,trash:S.trash||[],created:S.created,lastBackup:S.lastBackup,goal:S.goal,sort:S.sort,view:S.view};
  shelves.forEach(s=>{if(!S.shelves.includes(s))S.shelves.push(s)});if(!S.shelves.length)S.shelves=['未分類'];
  let add=0;books.forEach(x=>{if(!S.books.some(y=>y.title==x.title&&y.author==x.author)){S.books.push(x);add++}});
  save();render();toast('已匯入 '+add+' 本書')}catch(e){toast('匯入失敗：檔案格式錯誤')}}
@@ -241,7 +243,7 @@ function driveToken(){return new Promise((ok,no)=>{
   error_callback:e=>no(new Error('登入已取消或被瀏覽器阻擋（'+(e.type||'')+'）'))
  }).requestAccessToken({prompt:gGet('libDriveOn')?'':'consent'})})}
 async function dFetch(url,opt={}){const t=await driveToken();const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+t}});
- if(r.status==401)gTok=null;if(!r.ok)throw new Error('Drive 回應錯誤 '+r.status);return r}
+ if(r.status==401)gTok=null;if(!r.ok){let t='';try{t=(await r.json()).error.message}catch(e){}throw new Error('Drive 錯誤 '+r.status+(t?'：'+t:''))}return r}
 async function driveFindId(){let id=gGet(DRIVE_FILE_ID_KEY);
  if(id){try{const j=await(await dFetch('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,trashed')).json();if(j.trashed)id=null}catch(e){id=null}}
  if(!id){const j=await(await dFetch('https://www.googleapis.com/drive/v3/files?fields=files(id)&orderBy=modifiedTime desc&q='+encodeURIComponent("name='"+DRIVE_NAME+"' and trashed=false"))).json();id=j.files&&j.files[0]?j.files[0].id:null}
@@ -308,13 +310,28 @@ function helpCard(){return`<div class="card"><b>使用說明</b>
 <details><summary>新功能</summary><p>封面牆與列表可切換；書籍可排序、設定套裝、開始與完成日期；計時可暫停；記錄與筆記可修改；刪除的書進垃圾桶；統計有年度目標與連續天數；輸入或掃描 ISBN 可自動帶入書籍資料；同步到 Drive 會與雲端合併，不會整份覆蓋。</p></details><details><summary>截圖、筆記與分享</summary><p>在書籍詳情的「截圖」區新增圖片，原圖存在本機，到「截圖」分頁按「上傳到 Drive」可備份，換裝置後可從 Drive 取回。筆記可標示「心得」或「摘錄」與頁碼。書籍詳情的「產生分享卡片」可輸出圖片分享。統計頁的熱力圖顏色越深代表當天讀越久。</p></details><details><summary>常見問題</summary><p>資料只存在這個瀏覽器，清除網站資料會消失，請定期備份。Drive 登入需要 https 網址，直接開本機檔案無法使用。刪除書籍不會刪除 Drive 上的封面檔，需要時可自行到 Drive 資料夾刪除。</p></details></div>`}
 
 // ==================== 截圖、熱力圖、分享卡片 ====================
-async function addShots(id,el){const b=find(id);b.shots=b.shots||[];for(const f of el.files){try{const full=await resize(f,1600,2400,.85),th=await b2u(await resize(f,360,640,.7)),sid=uid();await idbSet('blobs',sid,full);b.shots.push({id:sid,d:today(),p:'',c:'',th,fid:''})}catch(e){toast('有圖片無法讀取')}}save();toast('已新增，可到「截圖」分頁上傳到 Drive');reopen(id)}
-async function uploadShots(){try{const L=S.books.flatMap(b=>(b.shots||[]).filter(x=>!x.fid));if(!L.length)return;toast('上傳中…');const fo=await coverFolder('我的書庫截圖','libShotFolder');let n=0;
- for(const x of L){const bl=await idbGet('blobs',x.id);if(!bl)continue;const bd='sh'+uid();
+const memB={};
+async function addShotBlob(b,f){b.shots=b.shots||[];const full=await resize(f,1600,2400,.85),th=await b2u(await resize(f,360,640,.7)),sid=uid();memB[sid]=full;try{await idbSet('blobs',sid,full)}catch(e){}b.shots.push({id:sid,d:today(),p:'',c:'',th,fid:''})}
+async function addShots(id,el){const b=find(id);let n=0;for(const f of el.files){try{await addShotBlob(b,f);n++}catch(e){toast('有圖片無法讀取')}}save();toast('已新增 '+n+' 張，可到「截圖」分頁上傳到 Drive');if(document.querySelector('.mask'))reopen(id);else render()}
+function nativeCam(bid){const i=document.createElement('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');i.onchange=()=>addShots(bid,i);i.click()}
+function pickTab(bid){const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.onchange=()=>addShots(bid,i);i.click()}
+async function openCam(bid){const b=find(bid);if(!b)return toast('請先新增書籍');
+ if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))return nativeCam(bid);
+ const w=document.createElement('div');w.style.cssText='position:fixed;inset:0;background:#000;z-index:40;display:flex;flex-direction:column';
+ w.innerHTML='<div style="color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 6px;text-align:center;font-size:14px">'+esc(b.title)+'・對準書頁後按白色快門，可連續拍多張</div><video playsinline muted style="flex:1;min-height:0;width:100%;object-fit:contain"></video><div style="display:flex;justify-content:space-around;align-items:center;padding:14px 10px calc(14px + env(safe-area-inset-bottom,0px));color:#fff"><button id="cm_x">完成</button><button id="cm_s" aria-label="拍照" style="width:68px;height:68px;border-radius:50%;background:#fff;border:5px solid #9bb7ff"></button><span id="cm_n" style="min-width:64px;text-align:right">已拍 0 張</span></div>';
+ document.body.append(w);const v=w.querySelector('video');let st,n=0;
+ const end=()=>{st&&st.getTracks().forEach(t=>t.stop());w.remove();if(n){save();toast('已新增 '+n+' 張截圖');if(document.querySelector('.mask'))reopen(bid);else render()}};
+ w.querySelector('#cm_x').onclick=end;
+ try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:2560},height:{ideal:1440}},audio:false});v.srcObject=st;await v.play()}catch(e){w.remove();toast('無法開啟相機，改用系統相機');return nativeCam(bid)}
+ w.querySelector('#cm_s').onclick=async()=>{const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  const bl=await new Promise(o=>c.toBlob(o,'image/jpeg',.92));try{await addShotBlob(b,bl);n++;navigator.vibrate&&navigator.vibrate(30);$('#cm_n').textContent='已拍 '+n+' 張'}catch(e){toast('儲存失敗')}}}
+async function uploadShots(){let fo,n=0,f=0,err='';
+ try{if(!S.books.some(b=>(b.shots||[]).some(x=>!x.fid)))return;toast('上傳中…');fo=await coverFolder('我的書庫截圖','libShotFolder')}catch(e){return toast('無法建立 Drive 資料夾：'+e.message)}
+ for(const b of S.books)for(const x of (b.shots||[]).filter(y=>!y.fid)){try{const bl=memB[x.id]||await idbGet('blobs',x.id);if(!bl)throw new Error('找不到本機原圖');const bd='sh'+uid();
   const body=new Blob(['--'+bd+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:'shot_'+x.id+'.jpg',mimeType:'image/jpeg',parents:[fo]})+'\r\n--'+bd+'\r\nContent-Type: image/jpeg\r\n\r\n',bl,'\r\n--'+bd+'--']);
-  x.fid=(await(await dFetch(UP+'?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body})).json()).id;n++;save()}
- toast('已上傳 '+n+' 張');render()}catch(e){toast(e.message)}}
-async function shotUrl(x){try{const bl=await idbGet('blobs',x.id);if(bl)return URL.createObjectURL(bl)}catch(e){}
+  x.fid=(await(await dFetch(UP+'?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body})).json()).id;n++;save()}catch(e){f++;err=e.message}}
+ toast('已上傳 '+n+' 張'+(f?'，失敗 '+f+' 張（'+err+'）':''));render()}
+async function shotUrl(x){try{const bl=memB[x.id]||await idbGet('blobs',x.id);if(bl)return URL.createObjectURL(bl)}catch(e){}
  if(x.fid&&gGet('libDriveOn')){try{return URL.createObjectURL(await(await dFetch(API+'/'+x.fid+'?alt=media')).blob())}catch(e){}}return x.th}
 async function viewShot(bid,sid){const b=find(bid),x=b.shots.find(s=>s.id==sid),m=document.createElement('div');m.className='mask';m.style.alignItems='center';
  m.innerHTML=`<div class="sheet" style="background:#000;color:#fff;border-radius:12px;height:auto;max-height:95%;width:min(96%,560px);padding:10px"><img id="vi" src="${x.th}" style="width:100%;border-radius:8px"><div class="sub" style="color:#ccc;margin:8px 0">${esc(b.title)}・${x.p?'p.'+esc(x.p)+'・':''}${x.d}<br>${esc(x.c||'')}</div><div class="row"><button class="s" onclick="editShot('${bid}','${sid}')">說明／頁碼</button><button class="s d" onclick="delShot('${bid}','${sid}')">刪除</button><button class="s" onclick="this.closest('.mask').remove()">關閉</button></div></div>`;
